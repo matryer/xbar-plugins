@@ -1,6 +1,6 @@
 #!/bin/bash
 # <xbar.title>A股行情</xbar.title>
-# <xbar.version>v1.0</xbar.version>
+# <xbar.version>v1.1</xbar.version>
 # <xbar.author>Jawf</xbar.author>
 # <xbar.author.github>Jawf</xbar.author.github>
 # <xbar.desc>菜单栏显示 A 股自选股价格和涨跌幅，支持在菜单里增删自选股、切换刷新间隔、隐藏为图标。数据来自腾讯行情接口。</xbar.desc>
@@ -42,6 +42,28 @@ show_item() {
 }
 mkdir -p "$(dirname "$LIST")"
 [ -f "$LIST" ] || printf 'sh600048\nsz000001\n' > "$LIST"
+
+# ===== 去重：重装或更新后插件目录里可能有多份（如旧的 .1m.sh 和新装的 .30s.sh）=====
+# 只保留修改时间最新的一份，再按保存的刷新间隔给它改名，这样重装不会丢掉用户选的间隔
+DIR=$(dirname "$SELF")
+PREFIX=${BASE%%.*}
+EXT=${BASE##*.}
+INTERVAL_FILE="$(dirname "$LIST")/interval"
+for f in "$DIR/$PREFIX".*."$EXT"; do
+  [ -e "$f" ] && [ "$f" != "$SELF" ] || continue
+  # 对方更新，或修改时间相同时按文件名决出一份，避免两份同时运行时互删
+  if [ "$f" -nt "$SELF" ] || { ! [ "$SELF" -nt "$f" ] && [[ "$f" > "$SELF" ]]; }; then
+    rm -f "$SELF"
+    exit 0
+  fi
+  rm -f "$f"
+done
+SAVED=$(cat "$INTERVAL_FILE" 2>/dev/null)
+if [ -n "$SAVED" ] && [ "$SAVED" != "$INTERVAL" ] && [[ " $INTERVALS " == *" $SAVED "* ]] \
+   && [ ! -e "$DIR/$PREFIX.$SAVED.$EXT" ]; then
+  mv "$SELF" "$DIR/$PREFIX.$SAVED.$EXT"
+  exit 0
+fi
 
 # 600048 -> sh600048；已带 sh/sz/bj 前缀的原样返回；无效返回空
 normalize() {
@@ -115,6 +137,7 @@ case "$1" in
     exit 0 ;;
   interval)  # 重命名插件文件来修改刷新间隔，SwiftBar 会自动重新加载
     case " $INTERVALS " in *" $2 "*) ;; *) exit 0 ;; esac
+    echo "$2" > "$INTERVAL_FILE"
     [ "$2" = "$INTERVAL" ] && exit 0
     new="$(dirname "$SELF")/${BASE%%.*}.$2.${BASE##*.}"
     [ -e "$new" ] || mv "$SELF" "$new"
