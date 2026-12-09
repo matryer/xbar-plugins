@@ -53,6 +53,7 @@ def project_id_from(value):
 
 
 def fetch_tasks(token, project_id):
+    """Returns the rows and True when all rows were read."""
     tasks = []
     after = None
     for _ in range(MAX_PAGES):
@@ -90,8 +91,8 @@ def fetch_tasks(token, project_id):
         tasks.extend(data.get("items") or [])
         after = data.get("nextCursor")
         if not data.get("hasMore") or not after:
-            break
-    return tasks
+            return tasks, True
+    return tasks, False
 
 
 def open_tasks(tasks):
@@ -127,7 +128,7 @@ def main():
 
     project_url = "%s/d/%s" % (APP, urllib.parse.quote(project_id, safe=""))
     try:
-        name, rows = open_tasks(fetch_tasks(token, project_id))
+        tasks, complete = fetch_tasks(token, project_id)
     except TaskadeError as e:
         print("Taskade !")
         print("---")
@@ -136,11 +137,14 @@ def main():
         print("Refresh | refresh=true")
         return
 
-    print("☐ %d" % len(rows))
+    name, rows = open_tasks(tasks)
+    print("☐ %d%s" % (len(rows), "" if complete else "+"))
     print("---")
     print("%s | href=%s" % (name or "Taskade project", project_url))
     print("---")
-    if not rows:
+    if not complete:
+        print("Only the first %d rows were read | size=11" % (PAGE_SIZE * MAX_PAGES))
+    elif not rows:
         print("No open tasks")
     for level, text in rows[:MAX_SHOWN]:
         indent = "    " * (level - 1)
