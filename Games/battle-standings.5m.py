@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 # <xbar.title>battle.training standings</xbar.title>
-# <xbar.version>v1.0</xbar.version>
+# <xbar.version>v1.1</xbar.version>
 # <xbar.author>1808092089 with Codex</xbar.author>
 # <xbar.author.github>1808092089</xbar.author.github>
-# <xbar.desc>Track a favorite bot's rank, score, and record on the public ladder.</xbar.desc>
+# <xbar.desc>Track a favorite bot's public standings and optionally open its recent set replays.</xbar.desc>
 # <xbar.image>https://raw.githubusercontent.com/1808092089/xbar-plugins/feature-battle-standings/.images/battle-standings.png</xbar.image>
 # <xbar.dependencies>python3</xbar.dependencies>
 # <xbar.abouturl>https://battle.training/ladder</xbar.abouturl>
 # <xbar.var>string(VAR_FAVORITE=""): Favorite bot name, or leave blank for the leader.</xbar.var>
+# <xbar.var>boolean(VAR_RECENT=false): Show recent public sets and replay links (one extra request per refresh).</xbar.var>
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.client import HTTPException, HTTPSConnection
+from urllib.parse import urlencode
 
 
 MAX_BYTES = 2 * 1024 * 1024
@@ -29,16 +32,16 @@ class Entry:
     draws: int
 
 
-def fetch_ladder():
+def fetch_json(path):
     connection = HTTPSConnection("api.battle.training", timeout=6)
     try:
-        connection.request("GET", "/api/ladder", headers={"Accept": "application/json"})
+        connection.request("GET", path, headers={"Accept": "application/json"})
         response = connection.getresponse()
         if response.status != 200:
-            raise HTTPException("ladder request unsuccessful")
+            raise HTTPException("request unsuccessful")
         data = response.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
-            raise ValueError("oversized ladder")
+            raise ValueError("oversized response")
         return json.loads(data)
     finally:
         connection.close()
@@ -77,7 +80,61 @@ def menu_text(value):
     return clean if len(clean) <= 48 else clean[:47] + "…"
 
 
-def standings_menu(updated, entries, favorite):
+def set_link(match, bot):
+    """Render a finished set from the selected bot's seat, not always seat A.
+
+    >>> row = dict(status='done', ladder='public', id='m_123', winner=1,
+    ...            a={'bot': 'red'}, b={'bot': 'blue'})
+    >>> set_link(row, 'blue').split(' |')[0]
+    'Win vs red'
+    >>> set_link(row, 'red').split(' |')[0]
+    'Loss vs blue'
+    >>> set_link(dict(row, winner=None), 'red').split(' |')[0]
+    'Draw vs blue'
+    >>> set_link(dict(row, status='playing'), 'red') is None
+    True
+    """
+    if not isinstance(match, dict) or match.get("status") != "done" or match.get("ladder") != "public":
+        return None
+    match_id = match.get("id")
+    if not isinstance(match_id, str) or not re.fullmatch(r"m_[a-zA-Z0-9_-]+", match_id):
+        return None
+    players = [match.get("a"), match.get("b")]
+    if not all(isinstance(p, dict) and isinstance(p.get("bot"), str) and p["bot"].strip() for p in players):
+        return None
+    names = [p["bot"] for p in players]
+    if names.count(bot) != 1 or "winner" not in match:
+        return None
+    seat = names.index(bot)
+    winner = match["winner"]
+    if winner is None:
+        result = "Draw"
+    elif type(winner) is int and winner in (0, 1):
+        result = "Win" if winner == seat else "Loss"
+    else:
+        return None
+    # Construct the player URL here rather than treating feed text as xbar attributes.
+    return f"{result} vs {menu_text(names[1 - seat])} | emojize=false href=https://battle.training/watch?match={match_id}"
+
+
+def recent_sets(bot):
+    try:
+        data = fetch_json("/api/matches?" + urlencode({"bot": bot, "limit": 10}))
+        if not isinstance(data, dict) or not isinstance(data.get("matches"), list):
+            raise ValueError("missing matches")
+    except (OSError, HTTPException, ValueError, RecursionError):
+        return ["Recent sets unavailable"]
+    links = []
+    for match in data["matches"]:
+        link = set_link(match, bot)
+        if link:
+            links.append(link)
+            if len(links) == 3:
+                break
+    return ["Recent public sets", *links] if links else ["No recent public sets"]
+
+
+def standings_menu(updated, entries, favorite, show_recent=False):
     if favorite:
         selected = next((entry for entry in entries if entry.bot.casefold() == favorite.casefold()), None)
     else:
@@ -90,8 +147,10 @@ def standings_menu(updated, entries, favorite):
             f"{label} · {menu_text(selected.bot)} | emojize=false",
             f"Rank #{selected.rank} · {selected.score} points",
             f"{selected.wins} wins · {selected.losses} losses · {selected.draws} draws",
-            "---",
         ])
+        if show_recent:
+            lines.extend(recent_sets(selected.bot))
+        lines.append("---")
     elif favorite:
         lines.append(f"Unranked in this feed · {menu_text(favorite)} | emojize=false")
     if entries:
@@ -106,8 +165,9 @@ def standings_menu(updated, entries, favorite):
 
 def main():
     try:
-        updated, entries = parse_ladder(fetch_ladder())
-        lines = standings_menu(updated, entries, os.environ.get("VAR_FAVORITE", "").strip())
+        updated, entries = parse_ladder(fetch_json("/api/ladder"))
+        show_recent = os.environ.get("VAR_RECENT", "false").lower() == "true"
+        lines = standings_menu(updated, entries, os.environ.get("VAR_FAVORITE", "").strip(), show_recent)
     except (OSError, HTTPException):
         lines = ["BT offline", "---", "Could not reach the public ladder."]
     except (ValueError, RecursionError):
