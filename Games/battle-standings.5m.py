@@ -9,6 +9,8 @@
 # <xbar.abouturl>https://battle.training/ladder</xbar.abouturl>
 # <xbar.var>string(VAR_FAVORITE=""): Favorite bot name, or leave blank for the leader.</xbar.var>
 
+# <xbar.var>boolean(VAR_NEARBY=false): Compare a favorite with adjacent ranks.</xbar.var>
+
 import json
 import os
 from dataclasses import dataclass
@@ -77,7 +79,32 @@ def menu_text(value):
     return clean if len(clean) <= 48 else clean[:47] + "…"
 
 
-def standings_menu(updated, entries, favorite):
+def nearby_rows(entries, selected):
+    """Show the closest published ranks on either side of a tracked bot."""
+    if len(entries) < 2:
+        return []
+    index = entries.index(selected)
+    lines = ["Around your bot · score relative to you"]
+    for offset in (-1, 1):
+        pos = index + offset
+        if not 0 <= pos < len(entries):
+            continue
+        other = entries[pos]
+        delta = other.score - selected.score
+        if not delta:
+            gap = "same score"
+        else:
+            unit = "pt" if abs(delta) == 1 else "pts"
+            gap = f"{delta:+d} {unit}"
+        lines.append(f"#{other.rank}  {menu_text(other.bot)}  ·  {gap} | emojize=false")
+    if index == 0:
+        lines.append("Top of the published feed")
+    elif index == len(entries) - 1:
+        lines.append("Last rank shown in this feed")
+    return lines + ["---"]
+
+
+def standings_menu(updated, entries, favorite, nearby=False):
     if favorite:
         selected = next((entry for entry in entries if entry.bot.casefold() == favorite.casefold()), None)
     else:
@@ -92,6 +119,8 @@ def standings_menu(updated, entries, favorite):
             f"{selected.wins} wins · {selected.losses} losses · {selected.draws} draws",
             "---",
         ])
+        if nearby and favorite:
+            lines.extend(nearby_rows(entries, selected))
     elif favorite:
         lines.append(f"Unranked in this feed · {menu_text(favorite)} | emojize=false")
     if entries:
@@ -107,7 +136,9 @@ def standings_menu(updated, entries, favorite):
 def main():
     try:
         updated, entries = parse_ladder(fetch_ladder())
-        lines = standings_menu(updated, entries, os.environ.get("VAR_FAVORITE", "").strip())
+        favorite = os.environ.get("VAR_FAVORITE", "").strip()
+        nearby = os.environ.get("VAR_NEARBY", "").strip().lower() == "true"
+        lines = standings_menu(updated, entries, favorite, nearby)
     except (OSError, HTTPException):
         lines = ["BT offline", "---", "Could not reach the public ladder."]
     except (ValueError, RecursionError):
