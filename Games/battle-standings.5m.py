@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # <xbar.title>battle.training standings</xbar.title>
-# <xbar.version>v1.0</xbar.version>
+# <xbar.version>v1.1</xbar.version>
 # <xbar.author>1808092089 with Codex</xbar.author>
 # <xbar.author.github>1808092089</xbar.author.github>
 # <xbar.desc>Track a favorite bot's rank, score, and record on the public ladder.</xbar.desc>
@@ -8,6 +8,7 @@
 # <xbar.dependencies>python3</xbar.dependencies>
 # <xbar.abouturl>https://battle.training/ladder</xbar.abouturl>
 # <xbar.var>string(VAR_FAVORITE=""): Favorite bot name, or leave blank for the leader.</xbar.var>
+# <xbar.var>string(VAR_WATCHLIST=""): Additional bots to show in the menu, comma separated (up to 10).</xbar.var>
 
 import json
 import os
@@ -77,7 +78,35 @@ def menu_text(value):
     return clean if len(clean) <= 48 else clean[:47] + "…"
 
 
-def standings_menu(updated, entries, favorite):
+def watchlist_menu(entries, watchlist):
+    # Keep the configured order, even when a bot drops out of the feed.
+    names = {}
+    for part in watchlist.split(","):
+        name = part.strip()
+        if name:
+            names.setdefault(name.casefold(), name)
+        if len(names) == 10:
+            break
+    if not names:
+        return []
+
+    ranked = {}
+    for entry in entries:
+        ranked.setdefault(entry.bot.casefold(), entry)
+
+    lines = ["Watchlist"]
+    for key, name in names.items():
+        entry = ranked.get(key)
+        if entry is None:
+            label = f"Not in feed · {menu_text(name)}"
+        else:
+            label = f"#{entry.rank}  {menu_text(entry.bot)}  ·  {entry.score} pts"
+        lines.append(f"{label} | emojize=false")
+    lines.append("---")
+    return lines
+
+
+def standings_menu(updated, entries, favorite, watchlist=""):
     if favorite:
         selected = next((entry for entry in entries if entry.bot.casefold() == favorite.casefold()), None)
     else:
@@ -94,6 +123,10 @@ def standings_menu(updated, entries, favorite):
         ])
     elif favorite:
         lines.append(f"Unranked in this feed · {menu_text(favorite)} | emojize=false")
+    watched = watchlist_menu(entries, watchlist)
+    if favorite and not selected and watched:
+        lines.append("---")
+    lines.extend(watched)
     if entries:
         lines.append("Public ladder")
         for entry in entries[:5]:
@@ -107,7 +140,10 @@ def standings_menu(updated, entries, favorite):
 def main():
     try:
         updated, entries = parse_ladder(fetch_ladder())
-        lines = standings_menu(updated, entries, os.environ.get("VAR_FAVORITE", "").strip())
+        lines = standings_menu(
+            updated, entries, os.environ.get("VAR_FAVORITE", "").strip(),
+            os.environ.get("VAR_WATCHLIST", ""),
+        )
     except (OSError, HTTPException):
         lines = ["BT offline", "---", "Could not reach the public ladder."]
     except (ValueError, RecursionError):
