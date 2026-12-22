@@ -200,9 +200,9 @@ def print_music_controls(player, indent):
              )
 
     print("{0}Radios".format(indent))
-    for station in player.get_favorite_radio_stations()["favorites"]:
-        print("{0}--{1} | ".format(indent, station["title"]) +
-              create_command(player, "-gr", '"' + station["uri"] + '"')
+    for station in player.music_library.get_favorite_radio_stations():
+        print("{0}--{1} | ".format(indent, station.title) +
+              create_command(player, "-gr", '"' + station.get_uri() + '"')
             )
 
 def print_top_level_controls(player, indent):
