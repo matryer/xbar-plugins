@@ -4,6 +4,7 @@
 #  <xbar.author>Farid Sukurov</xbar.author>
 #  <xbar.author.github>Farid18baku</xbar.author.github>
 #  <xbar.desc>Your scheduled SupaBird posts in the menu bar, and "Save clipboard as draft". Never posts anything. SupaBird is a paid app with a free trial.</xbar.desc>
+#  <xbar.image>https://raw.githubusercontent.com/Farid18baku/supabird-mcp/6c49dd3ab14fc056eb4bffbd0800107c51604d6f/docs/integrations/img/xbar-menu.png</xbar.image>
 #  <xbar.dependencies>bash</xbar.dependencies>
 #  <xbar.abouturl>https://supabird.io</xbar.abouturl>
 #
